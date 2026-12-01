@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 // Invisible 3-minute timer. Attach to any GameObject.
 public class KitchenTimer : MonoBehaviour
 {
-    [SerializeField] private float duration = 180f; 
+    [SerializeField] private float duration = 200f; 
     [SerializeField] private bool startOnAwake = true;
     [SerializeField] private string sceneToLoad = "EndScene"; 
 

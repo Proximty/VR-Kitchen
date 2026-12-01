@@ -5805,6 +5805,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 537198920666058174, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 1649431026490176588, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
       propertyPath: m_LocalPosition.y
       value: -0.02
@@ -5816,6 +5820,18 @@ PrefabInstance:
     - target: {fileID: 1655803173258600431, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
       propertyPath: m_LocalPosition.z
       value: -0.7801
+      objectReference: {fileID: 0}
+    - target: {fileID: 2140588421948635130, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
+      propertyPath: m_TagString
+      value: Oil
+      objectReference: {fileID: 0}
+    - target: {fileID: 2344037570688020464, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
+    - target: {fileID: 3295937219008337930, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
+      propertyPath: m_IsTrigger
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3459140773928923920, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
       propertyPath: m_LocalPosition.y
@@ -5840,6 +5856,10 @@ PrefabInstance:
     - target: {fileID: 5451769096388491274, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
       propertyPath: m_LocalPosition.z
       value: -0.7801
+      objectReference: {fileID: 0}
+    - target: {fileID: 6785988377357671743, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
       objectReference: {fileID: 0}
     - target: {fileID: 7477386916355030759, guid: d9d98f318235c4d4a89a05b165f2e6b8, type: 3}
       propertyPath: m_LocalPosition.x
@@ -6534,6 +6554,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 381710144}
     m_Modifications:
+    - target: {fileID: 690561575442809435, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
+      propertyPath: m_IsTrigger
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 2333102984037380573, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
       propertyPath: m_LocalPosition.y
       value: 1.058
@@ -6542,9 +6566,17 @@ PrefabInstance:
       propertyPath: m_LocalScale.y
       value: 2.417505
       objectReference: {fileID: 0}
+    - target: {fileID: 3424962643707914867, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 3452158264958566130, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
       propertyPath: m_Name
       value: kitchen prefab 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4221943586805438914, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
       objectReference: {fileID: 0}
     - target: {fileID: 5184946622892952791, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
       propertyPath: m_LocalScale.y
@@ -6561,6 +6593,14 @@ PrefabInstance:
     - target: {fileID: 5842848357184710189, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
       propertyPath: m_LocalPosition.z
       value: -0.7801
+      objectReference: {fileID: 0}
+    - target: {fileID: 5860491458949087942, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
+      propertyPath: m_TagString
+      value: Oil
+      objectReference: {fileID: 0}
+    - target: {fileID: 7053679707472146336, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
       objectReference: {fileID: 0}
     - target: {fileID: 8087886320795587882, guid: 73b612beff5ab4248b89042167b4c689, type: 3}
       propertyPath: m_LocalPosition.x
@@ -6656,6 +6696,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: 0.971
       objectReference: {fileID: 0}
+    - target: {fileID: 2838332864179860104, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_IsTrigger
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 4671923658061857663, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
       propertyPath: m_LocalPosition.x
       value: -10.98989
@@ -6696,6 +6740,14 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4919045767502835195, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
+    - target: {fileID: 5227331688729435971, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 5523939519658312461, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
       propertyPath: m_Name
       value: kitchen prefab 2
@@ -6708,6 +6760,14 @@ PrefabInstance:
       propertyPath: m_LocalPosition.z
       value: -0.7801
       objectReference: {fileID: 0}
+    - target: {fileID: 5773341382770533730, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
+    - target: {fileID: 6268279741399308401, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_TagString
+      value: Oil
+      objectReference: {fileID: 0}
     - target: {fileID: 6414728284787758645, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
       propertyPath: m_LocalScale.y
       value: 2.3747358
@@ -6719,6 +6779,10 @@ PrefabInstance:
     - target: {fileID: 7091049645868989140, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
       propertyPath: m_LocalScale.y
       value: 2.383703
+      objectReference: {fileID: 0}
+    - target: {fileID: 8438142405540179122, guid: 2eb1b988a4433a641a6aae8729b1f640, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects:
@@ -6761,6 +6825,14 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 381710144}
     m_Modifications:
+    - target: {fileID: 2553179777716653459, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
+    - target: {fileID: 2582529973692376377, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 3488642922451289733, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
       propertyPath: m_LocalScale.y
       value: 2.484899
@@ -6769,9 +6841,21 @@ PrefabInstance:
       propertyPath: m_LocalPosition.x
       value: -3.9622
       objectReference: {fileID: 0}
+    - target: {fileID: 4011783105547823075, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
+      propertyPath: m_IsTrigger
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4732831598472381609, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 5311623340854946937, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
       propertyPath: m_Name
       value: kitchen prefab 4
+      objectReference: {fileID: 0}
+    - target: {fileID: 6567747034630157135, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
+      propertyPath: m_TagString
+      value: Oil
       objectReference: {fileID: 0}
     - target: {fileID: 7056644180690718932, guid: e989e7b73d6831447931ff3a2c29953e, type: 3}
       propertyPath: m_LocalScale.y
@@ -7397,6 +7481,14 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 381710144}
     m_Modifications:
+    - target: {fileID: 74822554296956628, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
+      propertyPath: m_IsTrigger
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 872080117658898837, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 1597881260672788932, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
       propertyPath: m_Name
       value: kitchen prefab 3
@@ -7404,6 +7496,10 @@ PrefabInstance:
     - target: {fileID: 2035671486102448302, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
       propertyPath: m_LocalScale.y
       value: 2.4155357
+      objectReference: {fileID: 0}
+    - target: {fileID: 3252897287840148863, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
       objectReference: {fileID: 0}
     - target: {fileID: 3294383831177996143, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
       propertyPath: m_LocalPosition.x
@@ -7453,6 +7549,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.z
       value: -0.7801
       objectReference: {fileID: 0}
+    - target: {fileID: 5747358989689143182, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
+      propertyPath: m_TagString
+      value: Frybasket
+      objectReference: {fileID: 0}
     - target: {fileID: 7742524634752210612, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
       propertyPath: m_LocalScale.y
       value: 2.440652
@@ -7460,6 +7560,10 @@ PrefabInstance:
     - target: {fileID: 7742524634752210612, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
       propertyPath: m_LocalPosition.z
       value: -0.7801
+      objectReference: {fileID: 0}
+    - target: {fileID: 8977891289183029704, guid: 96d5fce83d59bf74bb64c31eaec4da61, type: 3}
+      propertyPath: m_TagString
+      value: Oil
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects:

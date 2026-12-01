@@ -7,6 +7,9 @@ TagManager:
   - Anchor
   - Burger
   - Cutable
+  - Frybasket
+  - Oil
+  - FryStation
   layers:
   - Default
   - TransparentFX
