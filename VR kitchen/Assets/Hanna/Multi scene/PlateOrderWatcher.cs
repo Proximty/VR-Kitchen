@@ -18,6 +18,9 @@ public class PlateOrderWatcher : MonoBehaviour
     private readonly List<GameObject> objectsOnPlate = new List<GameObject>();
     private bool isHandlingCompletion = false;
 
+    public IReadOnlyList<int> CurrentIngredients => currentIngredientsOnPlate;
+    public IReadOnlyList<GameObject> ObjectsOnPlate => objectsOnPlate;
+
     private void Start()
     {
         if (targetPlate == null)

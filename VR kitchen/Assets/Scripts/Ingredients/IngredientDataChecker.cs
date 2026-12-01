@@ -6,6 +6,15 @@ public class IngredientDataChecker : MonoBehaviour
     [SerializeField] private Material cookedMaterial;
     [SerializeField] private Material burnedMaterial;
 
+    private void Awake()
+    {
+        // Maak per instantie een eigen kopie zodat bakken op 1 burger niet alle andere burgers verandert
+        if (ingredientData != null)
+        {
+            ingredientData = Instantiate(ingredientData);
+        }
+    }
+
     public void IncreaseEdibleValue()
     {
         ingredientData.edible += Time.deltaTime * 20;

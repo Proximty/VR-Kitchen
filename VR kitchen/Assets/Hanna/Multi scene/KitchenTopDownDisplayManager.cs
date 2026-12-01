@@ -2,13 +2,16 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 /// <summary>
 /// Beheert de knipperende hulplampjes / markers op de helper UI (Display 2 / top-down tafeldisplay).
-/// Detecteert automatisch de voorwerpen en ingrediënten die al in de keuken-prefabs liggen
-/// (zoals Burger, Kaas, Sla, Brood, Bord, Fornuis, Koelkast, Frituur, Snijplank, etc.).
-/// Groepeert automatisch gestapelde/nabije items (bijv. 6 stukken brood op 1 plek -> 1 lampje)
-/// en toont geen storende tekstlabels.
+/// In 'Volgende Stap Modus' licht alleen de eerstvolgende logische stap op:
+/// - Speler pakt rauwe burger -> Fornuis licht op
+/// - Burger ligt op fornuis -> Fornuis licht op tot hij gaar is, daarna licht de gare burger op
+/// - Speler pakt gare burger / beleg -> Bord (of broodje-stapel) licht op
+/// - Handen leeg -> Volgende ontbrekende ingrediënt van de actieve order licht op
 /// </summary>
 public class KitchenTopDownDisplayManager : MonoBehaviour
 {
@@ -35,8 +38,21 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
     [Range(0.1f, 1f)] public float minAlpha = 0.4f;
     [Range(0.1f, 1f)] public float maxAlpha = 1.0f;
 
+    [Header("Volgende Stap Begeleiding")]
+    [Tooltip("Als dit aan staat, licht alleen de volgende stap op Display 2 op (bijv. rauwe burger -> fornuis).")]
+    public bool highlightOnlyNextStep = true;
+
+    [Tooltip("Laat niet-actieve markers zwak zichtbaar blijven in plaats van ze te verbergen.")]
+    public bool dimInactiveMarkers = false;
+
+    [Range(0.02f, 0.5f)]
+    public float inactiveMarkerAlpha = 0.1f;
+
+    [Tooltip("Hoe vaak (in seconden) de volgende stap wordt gecontroleerd.")]
+    public float stepRefreshInterval = 0.1f;
+
     [Header("Groepering & Detectie")]
-    [Tooltip("Minimale afstand in meters tussen twee lampjes van hetzelfde type zodat gegroepeerde items (zoals 6 broodjes) maar 1 lampje krijgen.")]
+    [Tooltip("Minimale afstand in meters tussen twee lampjes van hetzelfde type in overzicht-modus.")]
     public float minGroupingDistance = 1.2f;
 
     [FormerlySerializedAs("autoDetectKnownIngredients")]
@@ -59,9 +75,36 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
         public Image mainImage;
         public Image glowImage;
         public Color baseColor;
+        public bool isDimmed;
+    }
+
+    private struct StepTarget
+    {
+        public Transform target;
+        public string label;
+        public Color color;
     }
 
     private readonly List<ActiveMarker> activeMarkers = new List<ActiveMarker>();
+    private readonly List<ActiveMarker> dynamicStepMarkers = new List<ActiveMarker>();
+
+    // Gecachte objecten van de actieve keuken
+    private GameObject currentKitchen;
+    private readonly List<Transform> stoveTargets = new List<Transform>();
+    private readonly List<Collider> cookFoodColliders = new List<Collider>();
+    private readonly List<Transform> cuttingBoardTargets = new List<Transform>();
+    private readonly List<Transform> fryerTargets = new List<Transform>();
+    private readonly List<Transform> fridgeTargets = new List<Transform>();
+    private readonly List<Transform> plateTargets = new List<Transform>();
+    private readonly List<PlateOrderWatcher> plateWatchers = new List<PlateOrderWatcher>();
+    private readonly List<IngredientDataChecker> kitchenIngredients = new List<IngredientDataChecker>();
+    private readonly List<XRGrabInteractable> kitchenGrabbables = new List<XRGrabInteractable>();
+    private readonly List<Transform> kitchenFriesObjects = new List<Transform>();
+
+    private readonly List<StepTarget> currentStepTargets = new List<StepTarget>();
+    private readonly HashSet<Transform> activeStepTransformSet = new HashSet<Transform>();
+    private float nextStepCheckTime = 0f;
+
     private RectTransform canvasRect;
     private Camera generatedTopDownCamera;
     private bool hasLoggedSetup = false;
@@ -97,10 +140,9 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
                 HandleKitchenChanged(KitchenManager.Instance.CurrentKitchenInstance);
             }
         }
-
-        // Als er nog geen markers zijn, zoek in de scene naar een reeds aanwezige keuken
-        if (activeMarkers.Count == 0)
+        else
         {
+            // Alleen als er geen KitchenManager is, zoek naar een keuken in de scene
             FindAndHighlightActiveKitchen();
         }
     }
@@ -230,9 +272,10 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
     public void FindAndHighlightActiveKitchen()
     {
         GameObject activeKitchen = null;
-        if (KitchenManager.Instance != null && KitchenManager.Instance.CurrentKitchenInstance != null)
+        if (KitchenManager.Instance != null)
         {
             activeKitchen = KitchenManager.Instance.CurrentKitchenInstance;
+            if (activeKitchen == null) return;
         }
         else
         {
@@ -256,11 +299,12 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
 
     /// <summary>
     /// Wordt aangeroepen wanneer een keuken gespawned, gewisseld of geroteerd wordt.
-    /// Plaatst knipperende lampjes op de unieke plekken van alle voorwerpen in de keuken.
     /// </summary>
     public void HandleKitchenChanged(GameObject newKitchen)
     {
         ClearAllMarkers();
+        ClearCachedKitchenObjects();
+        currentKitchen = newKitchen;
 
         if (newKitchen == null) return;
 
@@ -274,16 +318,865 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
             generatedTopDownCamera.transform.position = new Vector3(newKitchen.transform.position.x, newKitchen.transform.position.y + 8f, newKitchen.transform.position.z);
         }
 
-        // Zoek alle unieke plekken van voorwerpen die in deze keuken-prefab liggen
-        List<(Transform targetTransform, string label, Color color)> targets = FindTargetsInKitchen(newKitchen);
+        CacheKitchenObjects(newKitchen);
 
-        // Maak voor elke unieke plek 1 knipperend lampje aan (zonder tekst)
-        foreach (var item in targets)
+        if (!highlightOnlyNextStep || dimInactiveMarkers)
         {
-            CreateMarker(item.targetTransform, item.label, item.color);
+            // Zoek alle unieke plekken van voorwerpen die in deze keuken-prefab liggen
+            List<(Transform targetTransform, string label, Color color)> targets = FindTargetsInKitchen(newKitchen);
+
+            // Maak voor elke unieke plek 1 knipperend lampje aan (zonder tekst)
+            foreach (var item in targets)
+            {
+                CreateMarker(item.targetTransform, item.label, item.color, activeMarkers);
+            }
         }
 
-        Debug.Log($"[KitchenTopDownDisplayManager] {activeMarkers.Count} lampjes geplaatst op unieke plekken van '{newKitchen.name}'");
+        if (highlightOnlyNextStep)
+        {
+            nextStepCheckTime = 0f;
+            UpdateNextStepHighlights();
+        }
+
+        Debug.Log($"[KitchenTopDownDisplayManager] Keuken '{newKitchen.name}' gekoppeld (Volgende stap modus: {highlightOnlyNextStep}).");
+    }
+
+    private void ClearCachedKitchenObjects()
+    {
+        stoveTargets.Clear();
+        cookFoodColliders.Clear();
+        cuttingBoardTargets.Clear();
+        fryerTargets.Clear();
+        fridgeTargets.Clear();
+        plateTargets.Clear();
+        plateWatchers.Clear();
+        kitchenIngredients.Clear();
+        kitchenGrabbables.Clear();
+        kitchenFriesObjects.Clear();
+        currentStepTargets.Clear();
+        activeStepTransformSet.Clear();
+    }
+
+    private void CacheKitchenObjects(GameObject kitchen)
+    {
+        // 1. Burners / Fornuizen via CookFood
+        CookFood[] burners = kitchen.GetComponentsInChildren<CookFood>(true);
+        foreach (CookFood burner in burners)
+        {
+            if (burner == null) continue;
+
+            Collider col = burner.GetComponent<Collider>();
+            if (col != null)
+            {
+                cookFoodColliders.Add(col);
+            }
+
+            Transform stoveRoot = FindAncestorByName(burner.transform, kitchen.transform, "stove", "oven");
+            Transform target = stoveRoot != null ? stoveRoot : burner.transform;
+            if (!stoveTargets.Contains(target))
+            {
+                stoveTargets.Add(target);
+            }
+        }
+
+        // 2. Snijplanken via component
+        CuttingBoard[] boards = kitchen.GetComponentsInChildren<CuttingBoard>(true);
+        foreach (CuttingBoard board in boards)
+        {
+            if (board != null && !cuttingBoardTargets.Contains(board.transform))
+            {
+                cuttingBoardTargets.Add(board.transform);
+            }
+        }
+
+        // 3. Borden via FoodPlate / PlateOrderWatcher (in keuken of vlakbij in de scene)
+        FoodPlate[] plates = kitchen.GetComponentsInChildren<FoodPlate>(true);
+        foreach (FoodPlate plate in plates)
+        {
+            if (plate != null && !plateTargets.Contains(plate.transform))
+            {
+                plateTargets.Add(plate.transform);
+            }
+        }
+
+        PlateOrderWatcher[] watchers = kitchen.GetComponentsInChildren<PlateOrderWatcher>(true);
+        foreach (PlateOrderWatcher watcher in watchers)
+        {
+            if (watcher == null) continue;
+            if (!plateWatchers.Contains(watcher)) plateWatchers.Add(watcher);
+            if (!plateTargets.Contains(watcher.transform)) plateTargets.Add(watcher.transform);
+        }
+
+        if (plateTargets.Count == 0)
+        {
+            PlateOrderWatcher[] sceneWatchers = FindObjectsByType<PlateOrderWatcher>();
+            foreach (PlateOrderWatcher watcher in sceneWatchers)
+            {
+                if (watcher == null || !watcher.gameObject.activeInHierarchy) continue;
+                if (Vector3.Distance(watcher.transform.position, kitchen.transform.position) <= 15f)
+                {
+                    if (!plateWatchers.Contains(watcher)) plateWatchers.Add(watcher);
+                    if (!plateTargets.Contains(watcher.transform)) plateTargets.Add(watcher.transform);
+                }
+            }
+        }
+
+        // 4. Ingrediënten & grabbables
+        IngredientDataChecker[] checkers = kitchen.GetComponentsInChildren<IngredientDataChecker>(true);
+        foreach (IngredientDataChecker checker in checkers)
+        {
+            if (checker != null && !kitchenIngredients.Contains(checker))
+            {
+                kitchenIngredients.Add(checker);
+            }
+        }
+
+        XRGrabInteractable[] grabs = kitchen.GetComponentsInChildren<XRGrabInteractable>(true);
+        foreach (XRGrabInteractable grab in grabs)
+        {
+            if (grab != null && !kitchenGrabbables.Contains(grab))
+            {
+                kitchenGrabbables.Add(grab);
+            }
+        }
+
+        // 5. Stations op naam (Fornuis, Snijplank, Frituur, Koelkast, Friet)
+        Transform[] allTransforms = kitchen.GetComponentsInChildren<Transform>(true);
+        foreach (Transform t in allTransforms)
+        {
+            if (t == null) continue;
+
+            string lower = t.name.ToLower();
+            if (lower.Contains("sm_bld") || lower.Contains("floor") || lower.Contains("wall") ||
+                lower.Contains("counter_section") || lower.Contains("counter_end") || lower.Contains("counter_corner") ||
+                lower.Contains("knife") || lower.Contains("friespile"))
+            {
+                continue;
+            }
+
+            if ((lower.Contains("stove") || lower.Contains("oven")) &&
+                !lower.Contains("door") && !lower.Contains("tray") && !lower.Contains("burner"))
+            {
+                if (!stoveTargets.Contains(t)) stoveTargets.Add(t);
+            }
+            else if (lower.Contains("chopping") || lower.Contains("cutting") || lower.Contains("snijplank"))
+            {
+                if (!cuttingBoardTargets.Contains(t)) cuttingBoardTargets.Add(t);
+            }
+            else if ((lower.Contains("fryer") || lower.Contains("frituur")) && !lower.Contains("fryer_net") && !lower.Contains("grease") && !lower.Contains("mesh"))
+            {
+                if (!fryerTargets.Contains(t)) fryerTargets.Add(t);
+            }
+            else if ((lower.Contains("fridge") || lower.Contains("freezer") || lower.Contains("koelkast")) && !lower.Contains("door") && !lower.Contains("glass"))
+            {
+                if (!fridgeTargets.Contains(t)) fridgeTargets.Add(t);
+            }
+            else if ((lower.Contains("frie") || lower.Contains("fry")) && !lower.Contains("fryer"))
+            {
+                if (!kitchenFriesObjects.Contains(t)) kitchenFriesObjects.Add(t);
+            }
+        }
+    }
+
+    private static Transform FindAncestorByName(Transform start, Transform rootLimit, params string[] keywords)
+    {
+        Transform current = start;
+        while (current != null)
+        {
+            string lower = current.name.ToLower();
+            foreach (string kw in keywords)
+            {
+                if (lower.Contains(kw)) return current;
+            }
+            if (current == rootLimit) break;
+            current = current.parent;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Bepaalt wat op dit moment moet oplichten op Display 2 en werkt de markers bij.
+    /// </summary>
+    private void UpdateNextStepHighlights()
+    {
+        currentStepTargets.Clear();
+        activeStepTransformSet.Clear();
+
+        DetermineNextStepTargets(currentStepTargets);
+
+        foreach (var st in currentStepTargets)
+        {
+            if (st.target != null)
+            {
+                activeStepTransformSet.Add(st.target);
+            }
+        }
+
+        if (dimInactiveMarkers)
+        {
+            // Markeer overzicht-markers als gedimd tenzij ze het actieve doel zijn
+            foreach (var m in activeMarkers)
+            {
+                m.isDimmed = (m.targetTransform == null || !activeStepTransformSet.Contains(m.targetTransform));
+            }
+        }
+
+        // Synchroniseer dynamicStepMarkers voor alle actieve doelen (die niet al via activeMarkers getoond worden)
+        // Verwijder markers waarvan het target niet meer actief is
+        for (int i = dynamicStepMarkers.Count - 1; i >= 0; i--)
+        {
+            ActiveMarker m = dynamicStepMarkers[i];
+            if (m.targetTransform == null || !activeStepTransformSet.Contains(m.targetTransform))
+            {
+                if (m.markerGameObject != null) Destroy(m.markerGameObject);
+                dynamicStepMarkers.RemoveAt(i);
+            }
+        }
+
+        foreach (var st in currentStepTargets)
+        {
+            if (st.target == null) continue;
+
+            // Als dimInactiveMarkers aan staat en een overview marker al naar dit exacte target wijst, kleur die bij
+            bool handledByOverview = false;
+            if (dimInactiveMarkers)
+            {
+                foreach (var om in activeMarkers)
+                {
+                    if (om.targetTransform == st.target)
+                    {
+                        om.baseColor = st.color;
+                        om.isDimmed = false;
+                        handledByOverview = true;
+                        break;
+                    }
+                }
+            }
+
+            if (handledByOverview) continue;
+
+            ActiveMarker existing = null;
+            foreach (var dm in dynamicStepMarkers)
+            {
+                if (dm.targetTransform == st.target)
+                {
+                    existing = dm;
+                    break;
+                }
+            }
+
+            if (existing != null)
+            {
+                existing.baseColor = st.color;
+                existing.isDimmed = false;
+            }
+            else
+            {
+                CreateMarker(st.target, st.label, st.color, dynamicStepMarkers);
+            }
+        }
+    }
+
+    private void DetermineNextStepTargets(List<StepTarget> results)
+    {
+        if (currentKitchen == null) return;
+
+        // 1. Kijk eerst of de speler iets vastheeft in de hand(en)
+        List<XRGrabInteractable> heldItems = FindHeldGrabbables();
+        if (heldItems.Count > 0)
+        {
+            foreach (XRGrabInteractable held in heldItems)
+            {
+                AddStepForHeldItem(held, results);
+            }
+
+            if (results.Count > 0) return;
+        }
+
+        // 2. Handen zijn leeg: controleer of er een burger op het fornuis ligt te bakken (of klaar is!)
+        if (TryGetStoveCookingTarget(out StepTarget stoveOrCookedTarget))
+        {
+            results.Add(stoveOrCookedTarget);
+            return;
+        }
+
+        // 3. Kijk naar de actieve order en licht het eerstvolgende ontbrekende ingrediënt op
+        if (TryGetNextOrderIngredientTarget(out StepTarget orderTarget))
+        {
+            results.Add(orderTarget);
+            return;
+        }
+    }
+
+    private List<XRGrabInteractable> FindHeldGrabbables()
+    {
+        var held = new List<XRGrabInteractable>();
+
+        for (int i = 0; i < kitchenGrabbables.Count; i++)
+        {
+            XRGrabInteractable grab = kitchenGrabbables[i];
+            if (grab != null && grab.gameObject.activeInHierarchy && IsHeldByPlayer(grab))
+            {
+                held.Add(grab);
+            }
+        }
+
+        if (held.Count == 0)
+        {
+            XRGrabInteractable[] allGrabs = FindObjectsByType<XRGrabInteractable>();
+            for (int i = 0; i < allGrabs.Length; i++)
+            {
+                XRGrabInteractable grab = allGrabs[i];
+                if (grab != null && grab.gameObject.activeInHierarchy && IsHeldByPlayer(grab) && !held.Contains(grab))
+                {
+                    held.Add(grab);
+                }
+            }
+        }
+
+        return held;
+    }
+
+    private static bool IsHeldByPlayer(XRGrabInteractable grab)
+    {
+        if (grab == null || !grab.isSelected) return false;
+
+        var interactors = grab.interactorsSelecting;
+        for (int i = 0; i < interactors.Count; i++)
+        {
+            IXRSelectInteractor interactor = interactors[i];
+            if (interactor != null && !(interactor is XRSocketInteractor))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void AddStepForHeldItem(XRGrabInteractable held, List<StepTarget> results)
+    {
+        if (held == null) return;
+
+        IngredientDataChecker checker = held.GetComponent<IngredientDataChecker>();
+        string lower = held.gameObject.name.ToLower();
+        int ingredientId = (checker != null && checker.ingredientData != null)
+            ? checker.ingredientData.Ingedient
+            : GuessIngredientIdFromName(lower);
+        float edible = (checker != null && checker.ingredientData != null)
+            ? checker.ingredientData.edible
+            : 100f;
+        bool needsCutting = (checker != null && checker.ingredientData != null &&
+                             checker.ingredientData.isCutable && !checker.ingredientData.onCuttingBoard);
+
+        // A. Burger vast: rauw -> Fornuis, gaar -> Bord/Broodje, verbrand -> nieuwe rauwe Burger
+        if (ingredientId == 2)
+        {
+            if (edible < 100f)
+            {
+                Transform stove = GetClosestTransform(stoveTargets, held.transform.position);
+                if (stove != null)
+                {
+                    AddUniqueStepTarget(results, stove, "Fornuis", new Color(1f, 0.45f, 0.1f));
+                }
+                return;
+            }
+            else if (edible < 200f)
+            {
+                AddAssemblyTarget(held.transform, isBottomBun: false, results);
+                return;
+            }
+            else
+            {
+                Transform freshBurger = FindBestIngredientTransform(2, held.transform.position, preferCooked: false, exclude: new HashSet<GameObject> { held.gameObject });
+                if (freshBurger != null)
+                {
+                    AddUniqueStepTarget(results, freshBurger, "Burger", new Color(0.8f, 0.35f, 0.15f));
+                }
+                else
+                {
+                    Transform fridge = GetClosestTransform(fridgeTargets, held.transform.position);
+                    if (fridge != null) AddUniqueStepTarget(results, fridge, "Koelkast", new Color(0.6f, 0.85f, 1f));
+                }
+                return;
+            }
+        }
+
+        // B. Moet eerst gesneden worden -> Snijplank
+        if (needsCutting)
+        {
+            Transform board = GetClosestTransform(cuttingBoardTargets, held.transform.position);
+            if (board != null)
+            {
+                AddUniqueStepTarget(results, board, "Snijplank", new Color(0.85f, 0.65f, 0.45f));
+                return;
+            }
+        }
+
+        // C. Rauwe friet / frituurmandje -> Frituur
+        if ((ingredientId == 7 && edible < 100f) || lower.Contains("fryer_net"))
+        {
+            Transform fryer = GetClosestTransform(fryerTargets, held.transform.position);
+            if (fryer != null)
+            {
+                AddUniqueStepTarget(results, fryer, "Frituur", new Color(1f, 0.6f, 0.2f));
+                return;
+            }
+        }
+
+        // D. Onderbroodje of ander klaar ingrediënt -> Bord of actieve broodje-stapel
+        bool isBottomBun = (ingredientId == 6 && lower.Contains("bottom"));
+        AddAssemblyTarget(held.transform, isBottomBun, results);
+    }
+
+    private void AddAssemblyTarget(Transform heldTransform, bool isBottomBun, List<StepTarget> results)
+    {
+        Vector3 refPos = heldTransform != null ? heldTransform.position : GetPlayerReferencePosition();
+
+        // 1. Als er een FoodPlate / PlateOrderWatcher is -> licht het Bord op
+        Transform plate = GetClosestTransform(plateTargets, refPos);
+        if (plate != null)
+        {
+            AddUniqueStepTarget(results, plate, "Bord", new Color(0.4f, 0.9f, 1f));
+            return;
+        }
+
+        // 2. Voor toppings / gare burger / bovenbroodje: zoek een bestaand broodje-stapeltje met open socket
+        if (!isBottomBun)
+        {
+            Transform stackTop = FindActiveBurgerStackTarget(heldTransform, refPos);
+            if (stackTop != null)
+            {
+                AddUniqueStepTarget(results, stackTop, "Stapel", new Color(0.4f, 0.9f, 1f));
+                return;
+            }
+        }
+
+        // 3. Fallback: Snijplank / werkplek
+        Transform board = GetClosestTransform(cuttingBoardTargets, refPos);
+        if (board != null)
+        {
+            AddUniqueStepTarget(results, board, "Snijplank", new Color(0.4f, 0.9f, 1f));
+        }
+    }
+
+    private Transform FindActiveBurgerStackTarget(Transform excludeTransform, Vector3 refPos)
+    {
+        Transform bestBase = null;
+        int bestChainLength = -1;
+        float bestDist = float.MaxValue;
+
+        foreach (IngredientDataChecker checker in kitchenIngredients)
+        {
+            if (checker == null || !checker.gameObject.activeInHierarchy) continue;
+            if (checker.transform == excludeTransform) continue;
+            if (checker.ingredientData == null || checker.ingredientData.Ingedient != 6) continue;
+
+            // Voorkeur voor BottomBun als basis van de stapel
+            string lower = checker.gameObject.name.ToLower();
+            if (!lower.Contains("bottom")) continue;
+
+            XRGrabInteractable grab = checker.GetComponent<XRGrabInteractable>();
+            if (grab != null && IsHeldByPlayer(grab)) continue;
+
+            Transform topOfChain = WalkSocketChainTop(checker.transform, out int chainLen);
+            if (topOfChain == excludeTransform) continue;
+
+            float dist = Vector3.Distance(checker.transform.position, refPos);
+            if (chainLen > bestChainLength || (chainLen == bestChainLength && dist < bestDist))
+            {
+                bestChainLength = chainLen;
+                bestDist = dist;
+                bestBase = topOfChain;
+            }
+        }
+
+        return bestBase;
+    }
+
+    private static Transform WalkSocketChainTop(Transform baseTransform, out int length)
+    {
+        length = 1;
+        Transform current = baseTransform;
+        var visited = new HashSet<Transform> { current };
+
+        while (current != null)
+        {
+            XRSocketInteractor socket = current.GetComponentInChildren<XRSocketInteractor>();
+            if (socket != null && socket.hasSelection && socket.firstInteractableSelected != null)
+            {
+                Transform next = socket.firstInteractableSelected.transform;
+                if (next != null && !visited.Contains(next))
+                {
+                    visited.Add(next);
+                    current = next;
+                    length++;
+                    continue;
+                }
+            }
+            break;
+        }
+
+        return current;
+    }
+
+    private bool TryGetStoveCookingTarget(out StepTarget stepTarget)
+    {
+        stepTarget = default;
+        StepTarget? cookingStove = null;
+
+        for (int i = 0; i < kitchenIngredients.Count; i++)
+        {
+            IngredientDataChecker checker = kitchenIngredients[i];
+            if (checker == null || !checker.gameObject.activeInHierarchy || checker.ingredientData == null) continue;
+            if (checker.ingredientData.Ingedient != 2) continue;
+
+            XRGrabInteractable grab = checker.GetComponent<XRGrabInteractable>();
+            if (grab != null && IsHeldByPlayer(grab)) continue;
+
+            if (!IsObjectOnStove(checker.transform.position)) continue;
+
+            // Als de burger gaar is (>= 100 en < 200): licht de gare burger zelf op zodat de speler hem pakt!
+            if (checker.ingredientData.edible >= 100f && checker.ingredientData.edible < 200f)
+            {
+                stepTarget = new StepTarget
+                {
+                    target = checker.transform,
+                    label = "Burger",
+                    color = new Color(0.25f, 1f, 0.35f)
+                };
+                return true;
+            }
+
+            // Als de burger nog rauw op het fornuis ligt te bakken: houd het fornuis opgelicht
+            if (checker.ingredientData.edible < 100f && !cookingStove.HasValue)
+            {
+                Transform stove = GetClosestTransform(stoveTargets, checker.transform.position) ?? checker.transform;
+                cookingStove = new StepTarget
+                {
+                    target = stove,
+                    label = "Fornuis",
+                    color = new Color(1f, 0.45f, 0.1f)
+                };
+            }
+        }
+
+        if (cookingStove.HasValue)
+        {
+            stepTarget = cookingStove.Value;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsObjectOnStove(Vector3 worldPos)
+    {
+        for (int i = 0; i < cookFoodColliders.Count; i++)
+        {
+            Collider col = cookFoodColliders[i];
+            if (col == null || !col.gameObject.activeInHierarchy) continue;
+
+            Bounds expanded = col.bounds;
+            expanded.Expand(new Vector3(0.15f, 0.4f, 0.15f));
+            if (expanded.Contains(worldPos))
+            {
+                return true;
+            }
+        }
+
+        // Fallback op afstand als er geen collider gevonden is
+        for (int i = 0; i < stoveTargets.Count; i++)
+        {
+            Transform stove = stoveTargets[i];
+            if (stove == null || !stove.gameObject.activeInHierarchy) continue;
+
+            float xzDist = Vector2.Distance(
+                new Vector2(worldPos.x, worldPos.z),
+                new Vector2(stove.position.x, stove.position.z));
+            if (xzDist <= 0.9f && Mathf.Abs(worldPos.y - stove.position.y) <= 1.6f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryGetNextOrderIngredientTarget(out StepTarget stepTarget)
+    {
+        stepTarget = default;
+
+        List<int> required = GetCurrentOrderIngredients();
+        var placedObjects = new HashSet<GameObject>();
+        var remaining = new List<int>(required);
+
+        // 1. Verwijder ingrediënten die al op het bord liggen
+        for (int i = 0; i < plateWatchers.Count; i++)
+        {
+            PlateOrderWatcher watcher = plateWatchers[i];
+            if (watcher == null) continue;
+
+            var onPlate = watcher.CurrentIngredients;
+            for (int j = 0; j < onPlate.Count; j++)
+            {
+                remaining.Remove(onPlate[j]);
+            }
+
+            var objs = watcher.ObjectsOnPlate;
+            for (int j = 0; j < objs.Count; j++)
+            {
+                if (objs[j] != null) placedObjects.Add(objs[j]);
+            }
+        }
+
+        // 2. Verwijder ingrediënten die al in een broodje-socket-stapel zitten
+        CollectSocketStackedIngredients(placedObjects, remaining);
+
+        Vector3 playerPos = GetPlayerReferencePosition();
+
+        // 3. Als er nog ontbrekende ingrediënten in de order zijn, licht het eerste beschikbare ingrediënt op
+        if (remaining.Count > 0)
+        {
+            int remainingBuns = 0;
+            for (int i = 0; i < remaining.Count; i++)
+            {
+                if (remaining[i] == 6) remainingBuns++;
+            }
+
+            for (int i = 0; i < remaining.Count; i++)
+            {
+                int neededId = remaining[i];
+                bool preferBottom = (neededId == 6 && remainingBuns >= 2);
+                bool preferTop = (neededId == 6 && remainingBuns == 1);
+
+                Transform target = FindBestIngredientTransform(
+                    neededId,
+                    playerPos,
+                    preferCooked: (neededId == 2),
+                    exclude: placedObjects,
+                    preferBottomBun: preferBottom,
+                    preferTopBun: preferTop);
+
+                if (target != null)
+                {
+                    IngredientDataChecker checker = target.GetComponent<IngredientDataChecker>();
+                    string label = GetFriendlyIngredientName(target.gameObject.name, checker != null ? checker.ingredientData : null);
+                    Color color = GetColorForIngredient(label, checker != null ? checker.ingredientData : null);
+
+                    stepTarget = new StepTarget
+                    {
+                        target = target,
+                        label = label,
+                        color = color
+                    };
+                    return true;
+                }
+            }
+        }
+
+        // 4. Als alle ingrediënten verzameld zijn (of niet als specifiek type gevonden): licht Bord / Stapel op
+        Transform plate = GetClosestTransform(plateTargets, playerPos);
+        if (plate != null)
+        {
+            stepTarget = new StepTarget
+            {
+                target = plate,
+                label = "Bord",
+                color = new Color(0.4f, 0.9f, 1f)
+            };
+            return true;
+        }
+
+        Transform stack = FindActiveBurgerStackTarget(null, playerPos);
+        if (stack != null)
+        {
+            stepTarget = new StepTarget
+            {
+                target = stack,
+                label = "Stapel",
+                color = new Color(0.4f, 0.9f, 1f)
+            };
+            return true;
+        }
+
+        return false;
+    }
+
+    private void CollectSocketStackedIngredients(HashSet<GameObject> placedObjects, List<int> remaining)
+    {
+        foreach (IngredientDataChecker checker in kitchenIngredients)
+        {
+            if (checker == null || !checker.gameObject.activeInHierarchy || checker.ingredientData == null) continue;
+            if (checker.ingredientData.Ingedient != 6) continue;
+            if (!checker.gameObject.name.ToLower().Contains("bottom")) continue;
+
+            XRSocketInteractor baseSocket = checker.GetComponentInChildren<XRSocketInteractor>();
+            if (baseSocket == null || !baseSocket.hasSelection) continue;
+
+            Transform current = checker.transform;
+            var visited = new HashSet<Transform>();
+            while (current != null && !visited.Contains(current))
+            {
+                visited.Add(current);
+                if (!placedObjects.Contains(current.gameObject))
+                {
+                    placedObjects.Add(current.gameObject);
+                    IngredientDataChecker itemChecker = current.GetComponent<IngredientDataChecker>();
+                    if (itemChecker != null && itemChecker.ingredientData != null)
+                    {
+                        remaining.Remove(itemChecker.ingredientData.Ingedient);
+                    }
+                }
+
+                XRSocketInteractor socket = current.GetComponentInChildren<XRSocketInteractor>();
+                if (socket != null && socket.hasSelection && socket.firstInteractableSelected != null)
+                {
+                    current = socket.firstInteractableSelected.transform;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private List<int> GetCurrentOrderIngredients()
+    {
+        if (OrderStatusBoard.Instance != null && OrderStatusBoard.Instance.CurrentOrder != null &&
+            OrderStatusBoard.Instance.CurrentOrder.ingredientIndexes != null &&
+            OrderStatusBoard.Instance.CurrentOrder.ingredientIndexes.Count > 0)
+        {
+            return OrderStatusBoard.Instance.CurrentOrder.ingredientIndexes;
+        }
+
+        if (OrderManager.orderManager != null && OrderManager.orderManager.orderIngredients != null)
+        {
+            return OrderManager.orderManager.orderIngredients;
+        }
+
+        return new List<int>();
+    }
+
+    private Transform FindBestIngredientTransform(
+        int ingredientId,
+        Vector3 referencePos,
+        bool preferCooked,
+        HashSet<GameObject> exclude = null,
+        bool preferBottomBun = false,
+        bool preferTopBun = false)
+    {
+        Transform best = null;
+        float bestScore = float.MaxValue;
+
+        if (ingredientId == 7 && kitchenFriesObjects.Count > 0)
+        {
+            for (int i = 0; i < kitchenFriesObjects.Count; i++)
+            {
+                Transform t = kitchenFriesObjects[i];
+                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                if (exclude != null && exclude.Contains(t.gameObject)) continue;
+
+                float dist = Vector3.Distance(t.position, referencePos);
+                if (dist < bestScore)
+                {
+                    bestScore = dist;
+                    best = t;
+                }
+            }
+        }
+
+        for (int i = 0; i < kitchenIngredients.Count; i++)
+        {
+            IngredientDataChecker checker = kitchenIngredients[i];
+            if (checker == null || !checker.gameObject.activeInHierarchy || checker.ingredientData == null) continue;
+            if (checker.ingredientData.Ingedient != ingredientId) continue;
+            if (exclude != null && exclude.Contains(checker.gameObject)) continue;
+            if (checker.ingredientData.edible >= 200f) continue; // Sla verbrande items over
+
+            float score = Vector3.Distance(checker.transform.position, referencePos);
+            string lower = checker.gameObject.name.ToLower();
+
+            if (preferCooked && checker.ingredientData.edible >= 100f)
+            {
+                score -= 100f;
+            }
+            if (preferBottomBun && lower.Contains("bottom"))
+            {
+                score -= 50f;
+            }
+            if (preferTopBun && lower.Contains("top"))
+            {
+                score -= 50f;
+            }
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = checker.transform;
+            }
+        }
+
+        return best;
+    }
+
+    private Vector3 GetPlayerReferencePosition()
+    {
+        Camera[] cams = Camera.allCameras;
+        for (int i = 0; i < cams.Length; i++)
+        {
+            Camera cam = cams[i];
+            if (cam != null && cam != topDownCamera && cam.targetDisplay == 0)
+            {
+                return cam.transform.position;
+            }
+        }
+
+        return currentKitchen != null ? currentKitchen.transform.position : transform.position;
+    }
+
+    private static Transform GetClosestTransform(List<Transform> candidates, Vector3 referencePos)
+    {
+        Transform best = null;
+        float bestDist = float.MaxValue;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            Transform t = candidates[i];
+            if (t == null || !t.gameObject.activeInHierarchy) continue;
+
+            float d = Vector3.Distance(t.position, referencePos);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = t;
+            }
+        }
+
+        return best;
+    }
+
+    private static void AddUniqueStepTarget(List<StepTarget> list, Transform target, string label, Color color)
+    {
+        if (target == null) return;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].target == target) return;
+        }
+        list.Add(new StepTarget { target = target, label = label, color = color });
+    }
+
+    private static int GuessIngredientIdFromName(string lower)
+    {
+        if (lower.Contains("ham") || lower.Contains("bacon")) return 0;
+        if (lower.Contains("cheese") || lower.Contains("kaas")) return 1;
+        if (lower.Contains("burger") || lower.Contains("meat") || lower.Contains("vlees")) return 2;
+        if (lower.Contains("lettuce") || lower.Contains("sla")) return 3;
+        if (lower.Contains("tomato") || lower.Contains("tomaat")) return 4;
+        if (lower.Contains("cucumber") || lower.Contains("pickle") || lower.Contains("komkommer")) return 5;
+        if (lower.Contains("bun") || lower.Contains("brood")) return 6;
+        if (lower.Contains("frie") || lower.Contains("fry")) return 7;
+        return -1;
     }
 
     /// <summary>
@@ -447,6 +1340,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
                 case 4: return "Tomaat";
                 case 5: return "Komkommer";
                 case 6: return "Brood";
+                case 7: return "Friet";
             }
         }
 
@@ -458,6 +1352,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
         if (l.Contains("tomato") || l.Contains("tomaat")) return "Tomaat";
         if (l.Contains("cucumber") || l.Contains("pickle") || l.Contains("komkommer")) return "Komkommer";
         if (l.Contains("ham") || l.Contains("bacon")) return "Ham";
+        if (l.Contains("frie") || l.Contains("fry")) return "Friet";
 
         return rawName.Replace("(Clone)", "").Replace(" Variant", "").Trim();
     }
@@ -475,6 +1370,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
                 case 4: return new Color(1f, 0.2f, 0.2f);      // Tomaat: helderrood
                 case 5: return new Color(0.3f, 0.85f, 0.4f);  // Komkommer: groen
                 case 6: return new Color(0.9f, 0.65f, 0.3f);  // Brood: goudbruin
+                case 7: return new Color(1f, 0.8f, 0.2f);      // Friet: goudgeel
             }
         }
 
@@ -486,6 +1382,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
         if (l.Contains("tomaat") || l.Contains("tomato")) return new Color(1f, 0.2f, 0.2f);
         if (l.Contains("komkommer") || l.Contains("cucumber")) return new Color(0.3f, 0.85f, 0.4f);
         if (l.Contains("ham")) return new Color(0.95f, 0.4f, 0.55f);
+        if (l.Contains("friet") || l.Contains("frie")) return new Color(1f, 0.8f, 0.2f);
 
         return Color.yellow;
     }
@@ -493,7 +1390,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
     /// <summary>
     /// Maakt een knipperend lampje UI-element aan in de container.
     /// </summary>
-    private void CreateMarker(Transform target, string label, Color color)
+    private void CreateMarker(Transform target, string label, Color color, List<ActiveMarker> targetList)
     {
         GameObject markerObj;
         Image mainImg = null;
@@ -516,14 +1413,15 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
 
         RectTransform rTransform = markerObj.GetComponent<RectTransform>();
 
-        activeMarkers.Add(new ActiveMarker
+        targetList.Add(new ActiveMarker
         {
             targetTransform = target,
             markerGameObject = markerObj,
             rectTransform = rTransform,
             mainImage = mainImg,
             glowImage = glowImg,
-            baseColor = color
+            baseColor = color,
+            isDimmed = false
         });
     }
 
@@ -599,11 +1497,17 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
     {
         if (display2Canvas == null || canvasRect == null) return;
 
-        // Als er nog geen markers zijn, zoek alsnog een actieve keuken
-        if (activeMarkers.Count == 0)
+        // Als er nog geen keuken gekoppeld is, zoek alsnog een actieve keuken
+        if (currentKitchen == null)
         {
             FindAndHighlightActiveKitchen();
-            if (activeMarkers.Count == 0) return;
+            if (currentKitchen == null) return;
+        }
+
+        if (highlightOnlyNextStep && Time.time >= nextStepCheckTime)
+        {
+            nextStepCheckTime = Time.time + Mathf.Max(0.02f, stepRefreshInterval);
+            UpdateNextStepHighlights();
         }
 
         // Bereken pulserende knipperwaarde
@@ -614,9 +1518,25 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
         bool isWorldSpace = (display2Canvas.renderMode == RenderMode.WorldSpace);
         Camera camForCanvas = isWorldSpace ? topDownCamera : null;
 
-        for (int i = activeMarkers.Count - 1; i >= 0; i--)
+        float pixelWidth = (topDownCamera != null && topDownCamera.pixelWidth > 0) ? topDownCamera.pixelWidth : Screen.width;
+        float pixelHeight = (topDownCamera != null && topDownCamera.pixelHeight > 0) ? topDownCamera.pixelHeight : Screen.height;
+
+        UpdateMarkerList(activeMarkers, sinPulse, currentScale, currentAlpha, camForCanvas, pixelWidth, pixelHeight);
+        UpdateMarkerList(dynamicStepMarkers, sinPulse, currentScale, currentAlpha, camForCanvas, pixelWidth, pixelHeight);
+    }
+
+    private void UpdateMarkerList(
+        List<ActiveMarker> markers,
+        float sinPulse,
+        float currentScale,
+        float currentAlpha,
+        Camera camForCanvas,
+        float pixelWidth,
+        float pixelHeight)
+    {
+        for (int i = markers.Count - 1; i >= 0; i--)
         {
-            ActiveMarker m = activeMarkers[i];
+            ActiveMarker m = markers[i];
 
             if (m.targetTransform == null || !m.targetTransform.gameObject.activeInHierarchy)
             {
@@ -638,8 +1558,8 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
 
                 // Controleer of het object binnen het zichtbare display van de camera valt
                 float margin = 10f;
-                bool isInsideScreen = (screenPoint.x >= margin && screenPoint.x <= Screen.width - margin &&
-                                       screenPoint.y >= margin && screenPoint.y <= Screen.height - margin);
+                bool isInsideScreen = (screenPoint.x >= margin && screenPoint.x <= pixelWidth - margin &&
+                                       screenPoint.y >= margin && screenPoint.y <= pixelHeight - margin);
 
                 if (!isInsideScreen)
                 {
@@ -652,7 +1572,7 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
                 // Projecteer het exacte schermpunt direct naar de lokale canvascoördinaten
                 if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenPoint, camForCanvas, out Vector2 localPoint))
                 {
-                    m.rectTransform.anchoredPosition = localPoint;
+                    m.rectTransform.localPosition = new Vector3(localPoint.x, localPoint.y, 0f);
                 }
             }
             else
@@ -660,20 +1580,23 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
                 if (!m.markerGameObject.activeSelf) m.markerGameObject.SetActive(true);
             }
 
-            // Pas knipperen en gloeien toe
-            m.rectTransform.localScale = new Vector3(currentScale, currentScale, 1f);
+            // Pas knipperen en gloeien toe (of dim als dit niet de actieve stap is)
+            float scaleToApply = m.isDimmed ? 0.7f : currentScale;
+            float alphaToApply = m.isDimmed ? inactiveMarkerAlpha : currentAlpha;
+
+            m.rectTransform.localScale = new Vector3(scaleToApply, scaleToApply, 1f);
 
             if (m.mainImage != null)
             {
                 Color c = m.baseColor;
-                c.a = currentAlpha;
+                c.a = alphaToApply;
                 m.mainImage.color = c;
             }
 
             if (m.glowImage != null)
             {
                 Color gc = m.baseColor;
-                gc.a = currentAlpha * 0.45f;
+                gc.a = m.isDimmed ? 0f : alphaToApply * 0.45f;
                 m.glowImage.color = gc;
             }
         }
@@ -692,5 +1615,14 @@ public class KitchenTopDownDisplayManager : MonoBehaviour
             }
         }
         activeMarkers.Clear();
+
+        foreach (var m in dynamicStepMarkers)
+        {
+            if (m.markerGameObject != null)
+            {
+                Destroy(m.markerGameObject);
+            }
+        }
+        dynamicStepMarkers.Clear();
     }
 }
