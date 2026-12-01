@@ -18,6 +18,9 @@ public class PlateOrderWatcher : MonoBehaviour
     private readonly List<GameObject> objectsOnPlate = new List<GameObject>();
     private bool isHandlingCompletion = false;
 
+    public IReadOnlyList<int> CurrentIngredients => currentIngredientsOnPlate;
+    public IReadOnlyList<GameObject> ObjectsOnPlate => objectsOnPlate;
+
     private void Start()
     {
         if (targetPlate == null)
@@ -40,6 +43,16 @@ public class PlateOrderWatcher : MonoBehaviour
             }
             CheckIfOrderComplete();
         }
+        else if (other.gameObject.name.ToLower().Contains("frie") || other.gameObject.name.ToLower().Contains("fry"))
+        {
+            // Automatisch herkennen als friet (index 7)
+            currentIngredientsOnPlate.Add(7);
+            if (!objectsOnPlate.Contains(other.gameObject))
+            {
+                objectsOnPlate.Add(other.gameObject);
+            }
+            CheckIfOrderComplete();
+        }
     }
 
     private void OnTriggerExit(Collider other)
@@ -52,27 +65,31 @@ public class PlateOrderWatcher : MonoBehaviour
             currentIngredientsOnPlate.Remove(checker.ingredientData.Ingedient);
             objectsOnPlate.Remove(other.gameObject);
         }
+        else if (other.gameObject.name.ToLower().Contains("frie") || other.gameObject.name.ToLower().Contains("fry"))
+        {
+            currentIngredientsOnPlate.Remove(7);
+            objectsOnPlate.Remove(other.gameObject);
+        }
     }
 
-    /// <summary>
-    /// Controleert of de ingrediënten op het bord overeenkomen met Nathan's OrderManager.
-    /// </summary>
     private void CheckIfOrderComplete()
     {
+        if (isHandlingCompletion) return;
         if (OrderManager.orderManager == null || OrderManager.orderManager.orderIngredients == null)
             return;
 
         List<int> required = OrderManager.orderManager.orderIngredients;
         if (required.Count == 0) return;
 
-        if (currentIngredientsOnPlate.Count < required.Count) return;
-
-        // Controleer of alle benodigde ingrediënten aanwezig zijn
+        // Tel aantal juiste ingrediënten en aantal broodjes
         List<int> remaining = new List<int>(required);
         int matched = 0;
+        int bunCount = 0;
 
         foreach (int item in currentIngredientsOnPlate)
         {
+            if (item == 6) bunCount++; // Brood
+
             if (remaining.Contains(item))
             {
                 remaining.Remove(item);
@@ -80,9 +97,14 @@ public class PlateOrderWatcher : MonoBehaviour
             }
         }
 
-        if (matched == required.Count && currentIngredientsOnPlate.Count == required.Count)
+        // 1. Exacte match (bijv. frietjes {7}, of complete burger {6, 0, 1, 6}, of menu {6, 2, 3, 4, 6, 7})
+        bool isPerfect = (matched == required.Count && currentIngredientsOnPlate.Count == required.Count);
+
+        // 2. Burger afgesloten met 2e broodje
+        bool isClosed = (bunCount >= 2 && currentIngredientsOnPlate.Count >= 3);
+
+        if (isPerfect || isClosed)
         {
-            Debug.Log("[PlateOrderWatcher] Order is compleet! Keuken wordt nu gehusseld.");
             OnOrderDone();
         }
     }
@@ -90,6 +112,10 @@ public class PlateOrderWatcher : MonoBehaviour
     private void OnOrderDone()
     {
         isHandlingCompletion = true;
+
+        // Bereken score op basis van geleverde items (Burger = 100, Fries = 50) en tijd
+        float timeTaken = Time.time - ScoreManager.orderStartTime;
+        ScoreManager.AddScore(currentIngredientsOnPlate, timeTaken);
 
         // 1. Verwijder de klaargemaakte ingrediënten van het bord
         foreach (GameObject obj in objectsOnPlate)

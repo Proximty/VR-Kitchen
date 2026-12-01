@@ -21,6 +21,8 @@ public class OrderStatusBoard : MonoBehaviour
     [Header("Actieve Orders")]
     [SerializeField] private List<Order> orders = new List<Order>();
 
+    public Order CurrentOrder => (orders != null && orders.Count > 0) ? orders[0] : null;
+
     // Originele recepten met gerechtnaam en ingrediëntenlijsten
     // 0 = ham, 1 = kaas, 2 = burger/vlees, 3 = lettuce, 4 = tomato, 5 = cucumber, 6 = bun
     [System.Serializable]
@@ -38,10 +40,12 @@ public class OrderStatusBoard : MonoBehaviour
 
     private readonly List<RecipeDefinition> originalRecipes = new List<RecipeDefinition>
     {
-        new RecipeDefinition("Tosti Ham & Kaas", new List<int> { 6, 0, 1, 6 }),           // Brood, Ham, Kaas, Brood
+        new RecipeDefinition("Ham & Cheese Burger", new List<int> { 6, 0, 1, 6 }),        // Brood, Ham, Kaas, Brood
         new RecipeDefinition("Classic Burger", new List<int> { 6, 2, 3, 4, 6 }),          // Brood, Burger, Sla, Tomaat, Brood
-        new RecipeDefinition("Broodje Kaas & Komkommer", new List<int> { 6, 1, 5, 6 }),    // Brood, Kaas, Komkommer, Brood
-        new RecipeDefinition("Club Burger", new List<int> { 6, 0, 2, 3, 6 })              // Brood, Ham, Burger, Sla, Brood
+        new RecipeDefinition("Fresh Cheeseburger", new List<int> { 6, 1, 5, 6 }),         // Brood, Kaas, Komkommer, Brood
+        new RecipeDefinition("Club Burger", new List<int> { 6, 0, 2, 3, 6 }),             // Brood, Ham, Burger, Sla, Brood
+        new RecipeDefinition("French Fries", new List<int> { 7 }),                        // Frietjes
+        new RecipeDefinition("Classic Burger & Fries", new List<int> { 6, 2, 3, 4, 6, 7 }) // Burger met Friet
     };
 
     // Verschillende klantennamen
@@ -73,6 +77,8 @@ public class OrderStatusBoard : MonoBehaviour
 
         // Synchroniseer het eerste recept met OrderManager
         SyncCurrentOrderWithManager();
+
+        ScoreManager.StartOrder();
     }
 
     /// <summary>
@@ -252,6 +258,8 @@ public class OrderStatusBoard : MonoBehaviour
 
             // Stel het volgende recept in via Nathan's publieke velden
             SyncCurrentOrderWithManager();
+
+            ScoreManager.StartOrder();
 
             // Hussel de keuken direct na de order
             if (KitchenManager.Instance != null)
